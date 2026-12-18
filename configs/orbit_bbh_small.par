@@ -1,0 +1,68 @@
+# Quasi-circular inspiral and merger of two equal-mass, non-spinning black
+# holes (Bowen-York puncture data, moving-puncture gauge, moving boxes).
+# Puncture masses 0.5 (M = 1) at x = ±4 (coordinate separation D = 8 M) with
+# tangential momenta ±(0, p, 0), p from the 2PN ADM Hamiltonian for a
+# circular orbit; the Hamiltonian constraint is solved for the bare masses and
+# the correction u on the boxes of the evolution grid. Expected: about 3
+# orbits (period ~ 2π D^{3/2} ≈ 140 M at the start), merger at t ~ 300-400 M,
+# ringdown of the final Kerr hole (a ≈ 0.69, M_f ≈ 0.95).
+# Planar symmetry (bitant, z > 0): the orbit stays in the xy plane.
+# Boxes: the fixed levels 0-4 contain the whole orbit, level 5 is one moving box
+# around both holes, levels 6-7 have one box per hole; they merge when the
+# holes come close.
+# Small setup: 8 levels of 48x48x24 cells, finest h = 1/24 ≈ m/12, outer
+# boundary 128 M (other size: orbit_bbh.par).
+#
+#   go run ./cmd/nr configs/orbit_bbh_small.par
+#   go run ./cmd/viewer data/orbit_bbh_small        (punc_x/y, punc2_x/y over t)
+
+name              = orbit_bbh_small
+datadir           = data
+tend              = 500
+
+# --- initial data ------------------------------------------------------------
+initial_data      = bowen_york    # puncture | bowen_york | tov | tov_puncture
+punc_mass         = 0.5           # puncture mass of each hole (bare masses are iterated)
+binary_sep        = 8             # punctures at x = ±binary_sep/2
+bbh_p             = 0             # tangential momentum of each hole (0: 2PN quasi-circular)
+bbh_spin_z        = 0             # spin S_z of each hole (aligned with the orbit)
+punc_lapse        = psi2          # one | psi2
+
+# --- grid: nested boxes, h_l = hfine * 2^(levels-1-l) ------------------------
+amr_levels        = 8
+amr_n             = 24            # cells per box in z (2n in x and y with bitant symmetry)
+amr_hfine         = 1/24          # outer boundary at n*h_0 = 128 M
+amr_symmetry      = bitant        # z > 0 only (orbit in the xy plane)
+amr_moving_levels = 3             # levels 5-7 follow the holes
+amr_track         = shift         # dx/dt = -beta at both punctures
+courant           = 0.5
+
+# --- discretisation ----------------------------------------------------------
+bssn_order        = 4
+integrator        = rk4
+
+# --- gauge / BSSN ------------------------------------------------------------
+gauge_mus         = 0.75
+gauge_eta         = 2             # ~ 2/M
+gauge_bdriver     = yes
+gauge_eta_dt_max  = 1
+bssn_diss         = 0.3
+
+# --- output ------------------------------------------------------------------
+out_ts_dt         = 0.5
+out_norm_rmin     = 1             # constraint norms exclude r < rmin*punc_mass around the holes
+out_1d_dt         = 2
+out_1d_vars       = alpha bssn_chi bssn_K betax betay bssn_Axy ham
+out_xy_dt         = 4             # VTK of the orbital plane (ParaView)
+out_xy_vars       = alpha bssn_chi bssn_K betax betay ham
+out_3d_dt         = 0
+
+# --- gravitational waves: Ψ₄ modes r·ψ_lm in gw/psi4_r<R>.ts --------------
+# evaluate with: go run ./cmd/gw data/<run>   (strain, E, J, kick)
+gw_radii          = 40 50         # grid spacing 2.7 M there (level 1), wavelength of the (2,2) wave ~70 M
+gw_dt             = 0.5
+gw_lmax           = 4
+
+# --- checkpoints (only the last one is kept; continue: -start=continue) ------
+checkpoint_dt     = 50            # every 50 M of simulation time
+checkpoint_wall   = 30            # and every 30 minutes

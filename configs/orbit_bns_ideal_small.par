@@ -1,0 +1,78 @@
+# Binary neutron star on a quasi-circular orbit: two copies of model A0
+# (K=100, Gamma=2, rho_c=1.28e-3: M=1.400, M0=1.506, isotropic radius 8.125)
+# at x = ±12 (surface gap ~7.75) with the 2PN quasi-circular momenta ±p_y.
+# Initial data (initial_data = bns): conformally flat, maximal slicing, both
+# constraints solved - the momentum constraint in closed form for the
+# stars' spherical momentum densities (extended-source Bowen-York), the
+# Hamiltonian constraint with the elliptic solver on the AMR boxes. The
+# stars move with uniform velocity (not irrotational) and are not tidally
+# deformed, so they oscillate somewhat and the orbit is mildly eccentric.
+# Bitant symmetry (z > 0): the orbit lies in the plane z = 0.
+# Expect ~2 orbits, merger around t ~ 600-900 and collapse of the remnant
+# (M0 = 3.01 is above the maximum mass of this EoS).
+#
+# Small setup: 6 levels, boxes of 32x32x16 cells (bitant), finest h = 0.625
+# (13 cells per stellar radius), outer boundary 320; GW extraction at
+# r = 100, 150 (h = 10 there, GW wavelength ~220 M at the start).
+#
+#   go run ./cmd/nr configs/orbit_bns_ideal_small.par
+#   go run ./cmd/viewer data/orbit_bns_ideal_small
+#   go run ./cmd/gw data/orbit_bns_ideal_small
+
+name              = orbit_bns_ideal_small
+datadir           = data
+tend              = 1500
+
+# --- initial data ------------------------------------------------------------
+initial_data      = bns
+tov_rhoc          = 1.28e-3       # model A0
+binary_sep        = 24            # stars at x = ±12
+bns_p             = 0             # momentum of each star (0: 2PN quasi-circular)
+
+# --- matter ------------------------------------------------------------------
+grhd_eos          = ideal         # ideal gas: shock heating at the merger (poly: orbit_bns_poly_small.par)
+grhd_eos_K        = 100
+grhd_eos_gamma    = 2
+grhd_recon        = mc2
+grhd_flux         = hlle
+grhd_atm_fatm     = 1e-10
+grhd_atm_fthr     = 100
+grhd_excision_chi = 0.005         # after the collapse
+cowling           = no
+
+# --- grid --------------------------------------------------------------------
+amr_symmetry      = bitant
+amr_levels        = 6
+amr_n             = 16            # cells per box in z (2n in x and y with bitant)
+amr_hfine         = 0.625         # finest box 20 wide around each star
+amr_moving_levels = 3             # levels 3-5 follow the stars (merged when close)
+amr_track         = rho           # maximum of D near each star
+courant           = 0.25
+
+# --- discretisation ----------------------------------------------------------
+bssn_order        = 4
+integrator        = rk4
+
+# --- gauge / BSSN ------------------------------------------------------------
+gauge_mus         = 0.75
+gauge_eta         = 1
+gauge_bdriver     = yes
+gauge_eta_dt_max  = 1
+bssn_diss         = 0.3
+
+# --- output ------------------------------------------------------------------
+out_ts_dt         = 1
+out_1d_dt         = 5
+out_1d_vars       = grhd_rho grhd_p grhd_vx grhd_vy alpha bssn_chi bssn_K ham
+out_xy_dt         = 5             # orbital plane (viewer 2D view, ParaView)
+out_xy_vars       = grhd_rho grhd_p alpha bssn_K ham
+out_3d_dt         = 0
+
+# --- gravitational waves: Ψ₄ modes r·ψ_lm in gw/psi4_r<R>.ts --------------
+gw_radii          = 100 150
+gw_dt             = 1
+gw_lmax           = 4
+
+# --- checkpoints (only the last one is kept; continue: -start=continue) ------
+checkpoint_dt     = 100
+checkpoint_wall   = 30

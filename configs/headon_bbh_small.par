@@ -1,0 +1,53 @@
+# Head-on collision of two equal-mass punctures from rest (Brill-Lindquist
+# data), moving-puncture gauge, moving boxes.
+# Bare masses m = 0.5 at x = ±3 (total M = 1, coordinate separation 6 M);
+# a common horizon forms at t ~ 10-15 M, then ringdown (l=2 quasinormal mode).
+# Octant symmetry: the boxes follow the puncture at x > 0 (shift tracking),
+# its mirror image is the other one; close to x = 0 the boxes stick to the
+# symmetry plane and so merge with their mirror images.
+# Small setup (like puncture_small.par): 6 levels of 32^3, finest h = 1/32 = m/16, outer boundary 32 M
+# (other size: headon_bbh.par).
+#
+#   go run ./cmd/nr configs/headon_bbh_small.par
+#   go run ./cmd/viewer data/headon_bbh_small
+
+name              = headon_bbh_small
+datadir           = data
+tend              = 60
+
+# --- initial data ------------------------------------------------------------
+initial_data      = puncture      # puncture | tov
+punc_mass         = 0.5           # bare mass of each puncture
+punc_pos          = 0 0 0         # must be 0 for a binary
+binary_sep        = 6             # punctures at x = ±binary_sep/2 (0: single puncture)
+punc_lapse        = psi2          # one | psi2 (pre-collapsed, recommended for binaries)
+
+# --- grid: nested boxes, h_l = hfine * 2^(levels-1-l) ------------------------
+amr_levels        = 6
+amr_n             = 32            # cells per direction and box
+amr_hfine         = 1/32          # outer boundary at n*h_0 = 32 M
+amr_octant        = yes
+amr_moving_levels = 5             # finest levels following the puncture (level 0 is fixed)
+amr_track         = shift         # shift (dx/dt = -beta) | alpha (minimum of the lapse)
+courant           = 0.5
+
+# --- discretisation ----------------------------------------------------------
+bssn_order        = 4             # finite differences: 4 | 6 (6 needs 4 ghosts, automatic)
+integrator        = rk4           # rk4 | rk45 (Dormand-Prince with step-size control)
+rk45_tol          = 1e-6          # error tolerance of rk45
+
+# --- gauge / BSSN ------------------------------------------------------------
+gauge_mus         = 0.75
+gauge_eta         = 2             # ~ 2/M
+gauge_bdriver     = yes           # eq. 2.14 (yes) or integrated eq. 2.15 (no)
+gauge_eta_dt_max  = 1             # no subcycling where eta*dt would exceed this
+bssn_diss         = 0.3           # Kreiss-Oliger sigma
+
+# --- output ------------------------------------------------------------------
+out_ts_dt         = 0.25
+out_norm_rmin     = 1             # constraint norms exclude r < rmin*punc_mass around the puncture
+out_1d_dt         = 0.5
+out_1d_vars       = alpha bssn_chi bssn_K betax bssn_gxx bssn_Axx bssn_Gx ham
+out_xy_dt         = 2
+out_xy_vars       = alpha bssn_chi bssn_K betax betay ham
+out_3d_dt         = 0             # 0 = off

@@ -1,81 +1,51 @@
+// lorenz: the Lorenz system (0D) integrated with adaptive RK45.
+// Output: data/lorenz/lorenz.dat (columns t x y z).
 package main
 
 import (
+	"bufio"
 	"fmt"
+	"log"
 	"os"
+	"path/filepath"
 
-	. "github.com/marcusthierfelder/evolve"
+	"github.com/marcusthierfelder/evolve/mol"
 )
-
-var (
-	outfile = os.Getenv("GOPATH") + "/src/out_lorenz.dat"
-
-)
-
-func rhs(grid *Grid, r, evl VarList) {
-	x := evl.GetVar(0)
-	y := evl.GetVar(1)
-	z := evl.GetVar(2)
-
-	dx := r.GetVar(0)
-	dy := r.GetVar(1)
-	dz := r.GetVar(2)
-
-	sigma := 10.
-	rho := 28.
-	beta := 8./3.
-
-	
-	dx[0] = sigma*(y[0]-x[0])
-	dy[0] = x[0]*(rho-z[0]) -y[0]
-	dz[0] = x[0]*y[0] - beta*z[0]
-
-}
 
 func main() {
-	fmt.Println("Start an advection:")
+	const sigma, rho, beta = 10., 28., 8. / 3.
+	dir := filepath.Join("data", "lorenz")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		log.Fatal(err)
+	}
 
-	/* tell the library the domain and which variables do exist */
-	grid := CreateGrid([]int{}, []float64{}, []float64{})
-	
-	/* create a variable list which is evolved */
-	vl := grid.CreateVarlist()
-	vl.AddVars([]string{"x","y","z"})
-
-	
-	/* initialize integrator */
-	grid.TimeInt_init(vl, "rk45", interface{}(rhs))
-
-	/* initial data */
-	x := grid.GetVar("x")
-	y := grid.GetVar("y")
-	z := grid.GetVar("z")
-	x[0] = 1
-	y[0] = 1
-	z[0] = 1
-
-	/* output file */
-	fo, err := os.Create(outfile)
+	g := mol.MustGrid(nil, nil, nil) // a single point
+	g.Add("X", "Y", "Z")
+	rhs := func(_ float64, u, r [][]float64) {
+		x, y, z := u[0][0], u[1][0], u[2][0]
+		r[0][0] = sigma * (y - x)
+		r[1][0] = x*(rho-z) - y
+		r[2][0] = x*y - beta*z
+	}
+	it, err := mol.NewIntegrator(g, "rk45", []string{"X", "Y", "Z"}, rhs)
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
-	defer fo.Close()
+	g.Field("X")[0], g.Field("Y")[0], g.Field("Z")[0] = 1, 1, 1
 
-	/* time step */
+	f, err := os.Create(filepath.Join(dir, "lorenz.dat"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer f.Close()
+	w := bufio.NewWriter(f)
+	defer w.Flush()
+	fmt.Fprintln(w, "# 1:t 2:x 3:y 4:z")
+
 	dt := 0.01
-	ot := 10
-	for t := 0; t < 10000; t++ {
-		// output timestep
-		if t%ot == 0 {
-			fmt.Println("step", t, grid.GetTime())
-
-			
-			line := fmt.Sprintf("%2.6e %2.6e %2.6e\n", x[0], y[0],z[0])
-			fo.Write([]byte(line))
-			
-		}
-		// integrade one timestep
-		grid.TimeInt(vl, &dt)
+	for step := 0; g.Time < 100; step++ {
+		fmt.Fprintf(w, "%.8e %.8e %.8e %.8e\n", g.Time, g.Field("X")[0], g.Field("Y")[0], g.Field("Z")[0])
+		_, dt = it.Step(dt)
 	}
-
+	fmt.Println("output in", dir)
 }

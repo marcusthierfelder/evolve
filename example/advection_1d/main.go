@@ -1,82 +1,65 @@
+// advection_1d: advection of a Gaussian, ∂_t f + ∂_x f = 0, with RK4.
+// Output: data/advection_1d/f.yg (ygraph) and f.nc (ncview).
 package main
 
 import (
 	"fmt"
+	"log"
 	"math"
-	"os"
+	"path/filepath"
 
-	. "github.com/marcusthierfelder/evolve"
+	"github.com/marcusthierfelder/evolve/mol"
+	"github.com/marcusthierfelder/evolve/mol/ncout"
 )
-
-var (
-	outfile = os.Getenv("GOPATH") + "/src/out_adv.dat"
-)
-
-func rhs(grid *Grid, r, evl VarList) {
-	f := evl.GetVar(0)
-	df := r.GetVar(0)
-	nx, _, dx := grid.GetSize()
-
-	// simple symmetric stencil
-	for i := 1; i < nx[0]-1; i++ {
-		df[i] = -0.5 / dx[0] * (f[i+1] - f[i-1])
-
-		//df[i] = -1./dx[0] * (f[i]-f[i-1])
-	}
-
-	// continius bc
-	df[0], df[nx[0]-1] = df[nx[0]-2], df[1]
-}
 
 func main() {
-	fmt.Println("Start an advection:")
+	const n = 51
+	dir := filepath.Join("data", "advection_1d")
 
-	/* tell the library the domain and which variables do exist */
-	grid := CreateGrid([]int{51}, []float64{0.}, []float64{1. / 50.})
-	grid.AddVars([]string{"f"})
+	g := mol.MustGrid([]int{n}, []float64{0}, []float64{1. / (n - 1)})
+	g.Add("f")
 
-	/* create a variable list which is evolved */
-	vl := grid.CreateVarlist()
-	vl.AddVars([]string{"f"})
-
-	/* initialize integrator */
-	grid.TimeInt_init(vl, "rk4", interface{}(rhs))
-
-	/* initial data */
-	x := grid.GetVar("x")
-	f := grid.GetVar("f")
-	for i := 0; i < 51; i++ {
-		f[i] = math.Exp(-50. * (x[i] - 0.5) * (x[i] - 0.5))
-	}
-
-	/* output file */
-	fo, err := os.Create(outfile)
-	if err != nil {
-		panic(err)
-	}
-	defer fo.Close()
-	grid.SetOutVars([]string{"f"})
-
-	/* time step */
-	dt := 0.01
-	ot := 10
-	grid.Output_netcdf_init(1000 / ot)
-	for t := 0; t < 1000; t++ {
-		// output timestep
-		if t%ot == 0 {
-			fmt.Println("step", t, grid.GetTime())
-
-			line := fmt.Sprintf("Time = %2.6f\n", grid.GetTime())
-			fo.Write([]byte(line))
-			for i, _ := range f {
-				line = fmt.Sprintf("%2.6e %2.6e\n", x[i], f[i])
-				fo.Write([]byte(line))
-			}
-			fo.Write([]byte("\n"))
-			grid.Output_netcdf(t / ot)
+	rhs := func(_ float64, u, r [][]float64) {
+		f, df := u[0], r[0]
+		for i := 1; i < n-1; i++ {
+			df[i] = -0.5 / g.Dx[0] * (f[i+1] - f[i-1])
 		}
-		// integrade one timestep
-		grid.TimeInt(vl, &dt)
+		// continuous boundaries
+		df[0], df[n-1] = df[n-2], df[1]
+	}
+	it, err := mol.NewIntegrator(g, "rk4", []string{"f"}, rhs)
+	if err != nil {
+		log.Fatal(err)
 	}
 
+	x, f := g.Field("x"), g.Field("f")
+	for i := range f {
+		f[i] = math.Exp(-50 * (x[i] - 0.5) * (x[i] - 0.5))
+	}
+
+	yg, err := mol.NewYGraph(dir, []string{"f"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer yg.Close()
+	const nt, ot = 1000, 10
+	nc, err := ncout.Create(filepath.Join(dir, "f.nc"), g, []string{"f"}, nt/ot)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	dt := 0.01
+	for t := 0; t < nt; t++ {
+		if t%ot == 0 {
+			fmt.Printf("step %4d  t=%.3f\n", t, g.Time)
+			if err := yg.Write(g); err != nil {
+				log.Fatal(err)
+			}
+			if err := nc.Write(); err != nil {
+				log.Fatal(err)
+			}
+		}
+		it.Step(dt)
+	}
+	fmt.Println("output in", dir)
 }

@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>evolve viewer</title>
+<style>
+  :root { --bg:#fbfbfa; --fg:#1d1d1f; --mute:#6b6b70; --line:#e2e2e0; --acc:#2a6fdb; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  body { display:grid; grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr; height:100vh; }
+  header { grid-column: 1 / 3; display:flex; flex-wrap:wrap; gap:14px; align-items:center;
+    padding:8px 12px; border-bottom:1px solid var(--line); background:#fff; }
+  header .grp { display:flex; gap:6px; align-items:center; }
+  button { font:inherit; padding:3px 9px; border:1px solid var(--line); border-radius:6px;
+    background:#fff; cursor:pointer; min-width:32px; }
+  button:hover { border-color:#bbb; }
+  button.play { background:var(--acc); color:#fff; border-color:var(--acc); min-width:70px; }
+  input[type=range] { width:260px; }
+  input[type=number] { width:80px; font:inherit; }
+  #time { font-variant-numeric: tabular-nums; min-width:120px; font-weight:600; }
+  aside { border-right:1px solid var(--line); padding:10px 12px; overflow:auto; }
+  aside h3 { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:12px 0 6px; }
+  aside label { display:block; padding:1px 0; cursor:pointer; white-space:nowrap; }
+  #runs span { display:inline-block; width:18px; height:3px; margin-right:6px; vertical-align:middle; }
+  main { overflow:auto; padding:6px 10px 10px; }
+  .panel { position:relative; margin-bottom:6px; }
+  .logbtn { position:absolute; top:3px; right:16px; font-size:11px; padding:0 6px; min-width:0;
+    color:var(--mute); background:#fff; }
+  .logbtn.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  .panel canvas { display:block; width:100%; background:#fff; border:1px solid var(--line); border-radius:6px; }
+  .hint { color:var(--mute); font-size:12px; }
+  #err { color:#b3261e; }
+  #status { color:var(--mute); font-size:12px; font-variant-numeric: tabular-nums; }
+  button.reload { border-color:var(--acc); color:var(--acc); }
+  #xypanel canvas { display:block; width:100%; background:#fff; border:1px solid var(--line); border-radius:6px; cursor:grab; }
+  #xyctl label { display:block; }
+  aside details summary { cursor:pointer; color:var(--mute); margin-top:4px; }
+  aside details > div { padding-left:10px; }
+  #xyctl select { font:inherit; max-width:170px; }
+  #meshpanel canvas { display:block; width:100%; background:#fff; border:1px solid var(--line); border-radius:6px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="grp">
+    <button id="first" title="erster Zeitschritt (Home)">⏮</button>
+    <button id="prev" title="zurück (←)">◀</button>
+    <button id="play" class="play" title="Play/Stop (Leertaste)">▶ Play</button>
+    <button id="next" title="vor (→)">▶</button>
+    <button id="last" title="letzter Zeitschritt (End)">⏭</button>
+  </div>
+  <div class="grp"><input id="slider" type="range" min="0" max="0" value="0"><span id="time"></span></div>
+  <div class="grp">Tempo
+    <select id="fps"><option>2</option><option>5</option><option selected>10</option><option>20</option><option>40</option></select> fps
+    <label><input id="loop" type="checkbox" checked> Schleife</label>
+  </div>
+  <div class="grp">x
+    <input id="xmin" type="number" step="any" placeholder="min">
+    <input id="xmax" type="number" step="any" placeholder="max">
+    <button id="xreset" title="ganzer Bereich (Doppelklick in einen Plot)">↺</button>
+    <label><input id="logx" type="checkbox"> log x</label>
+    <label title="Läufe mit Symmetrie in x (nur x ≥ 0 gespeichert) an x = 0 spiegeln"><input id="fullx" type="checkbox" checked> volle x-Achse</label>
+  </div>
+  <div class="grp">y
+    <select id="yscale"><option value="global">global</option><option value="frame">pro Zeitschritt</option></select>
+    <label><input id="pts" type="checkbox"> Punkte</label>
+    <label><input id="mesh" type="checkbox" checked> Mesh</label>
+  </div>
+  <div class="grp"><button id="reload" class="reload" title="Daten neu einlesen (R)">⟳ Daten neu laden</button>
+    <label><input id="auto" type="checkbox"> automatisch (5 s)</label><span id="status"></span></div>
+  <span id="err"></span>
+</header>
+<aside>
+  <h3>Läufe</h3><div id="runs"></div>
+  <h3>Felder (über x)</h3><div id="fields"></div>
+  <h3>Zeitreihen (über t)</h3><div id="series"></div>
+  <h3>2D-Ebene z = 0</h3><div id="xyctl"><span class="hint">keine (vtk/xy.pvd)</span></div>
+  <p class="hint">Zeitreihen: alle Läufe in einem Graphen, senkrechte Linie = aktueller Zeitschritt, Maus zeigt die Werte. Ziehen zoomt in t.</p>
+  <p class="hint">„log y“ oben rechts in jedem Graphen schaltet die y-Achse auf log10 |y| um.</p>
+  <p class="hint">Ziehen in einem Plot zoomt in x, Doppelklick setzt zurück. Leertaste: Play/Stop, ←/→: Schritt, R: neu laden.</p>
+  <p class="hint">2D: Farbkarte der Ebene z = 0 (feinstes Level gewinnt), Rahmen = Boxen, weiß = Spuren der Punctures. Mausrad zoomt, Ziehen verschiebt, Doppelklick setzt zurück. Es wird die letzte 2D-Ausgabe bis zur aktuellen Zeit gezeigt.</p>
+  <p class="hint">Mesh: gestrichelte Linien = Box-Grenzen der Level, Streifen unten = Zellen pro Level (dunkel: dort gilt dieses Level).</p>
+</aside>
+<main id="plots"></main>
+<script>
+"use strict";
+const COLORS = ["#2a6fdb", "#d1495b", "#2e933c", "#e08e0b", "#7b4fc9", "#0f9aa8"];
+const LEVEL_COLORS = ["#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf", "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd"];
+const levColor = l => LEVEL_COLORS[l % LEVEL_COLORS.length];
+const DEFAULT_FIELDS = ["alpha", "bssn_chi", "bssn_K", "betax", "ham"];
+const DEFAULT_SERIES = ["alpha_min"];
+let loadedAt = null, rawRuns = [], runs = [], times = [], idx = 0, playing = false, timer = null;
+let selected = new Set(), xr = null; // xr = [min,max] or null (full)
+let selSeries = new Set(), tr = null; // tr = t-range of the time series or null
+const logY = new Set(); // panels with logarithmic y axis: "f:<field>", "s:<series>"
+const logOf = y => (y === null || y === 0) ? null : Math.log10(Math.abs(y));
+// y ticks [value, label]; on a log axis the values are log10|y|
+function yTicks(y0, y1, n, logy) {
+  if (!logy) return niceTicks(y0, y1, n).map(v => [v, fmt(v)]);
+  const isInt = v => Math.abs(v - Math.round(v)) < 1e-9;
+  let t = niceTicks(y0, y1, n);
+  if (t.filter(isInt).length >= 2) t = t.filter(isInt);
+  return t.map(v => [v, isInt(v) ? "1e" + Math.round(v) : fmt(Math.pow(10, v))]);
+}
+// toggle button "log y" in the corner of a panel
+function addLogButton(div, key) {
+  const b = document.createElement("button");
+  b.className = "logbtn" + (logY.has(key) ? " on" : ""); b.textContent = "log y";
+  b.title = "logarithmische y-Achse (log10 |y|)";
+  b.onclick = () => { logY.has(key) ? logY.delete(key) : logY.add(key); b.classList.toggle("on"); yCache.clear(); draw(); };
+  div.appendChild(b);
+}
+const $ = id => document.getElementById(id);
+
+// Parity of a field under x -> -x, from its tensor indices: the trailing
+// x/y/z letters of the name (betax, bssn_gxy, grhd_vx, bssn_Gx, ...); an
+// odd number of x is odd, everything else (scalars) even.
+function xParity(name) {
+  const m = name.match(/[a-zA-Z]*?([xyz]{1,2})$/);
+  if (!m) return 1;
+  const n = (m[1].match(/x/g) || []).length;
+  return n % 2 ? -1 : 1;
+}
+
+// mirror a frame stored for x >= 0 only (octant symmetry) to x < 0
+function mirrorFrame(fr, par) {
+  if (!fr.x.length || Math.min(...fr.x) < 0) return fr;
+  const n = fr.x.length, x = new Array(2 * n), y = new Array(2 * n), lev = new Array(2 * n), L = fr.lev || [];
+  for (let i = 0; i < n; i++) {
+    x[n - 1 - i] = -fr.x[i]; y[n - 1 - i] = fr.y[i] === null ? null : par * fr.y[i]; lev[n - 1 - i] = L[i];
+    x[n + i] = fr.x[i]; y[n + i] = fr.y[i]; lev[n + i] = L[i];
+  }
+  const boxes = [];
+  for (const b of fr.boxes || []) {
+    if (b.lo <= 1e-12) boxes.push({ ...b, lo: -b.hi });
+    else boxes.push({ ...b, lo: -b.hi, hi: -b.lo }, b);
+  }
+  return { ...fr, x, y, lev, boxes };
+}
+
+function mirrorRuns(rs) {
+  if (!$("fullx").checked) return rs;
+  return rs.map(r => {
+    const fields = {};
+    for (const [f, frs] of Object.entries(r.fields)) {
+      const par = xParity(f);
+      fields[f] = frs.map(fr => mirrorFrame(fr, par));
+    }
+    return { ...r, fields };
+  });
+}
+
+async function load(keepState) {
+  try {
+    const res = await fetch("api/data");
+    if (!res.ok) throw new Error(await res.text());
+    rawRuns = await res.json();
+    runs = mirrorRuns(rawRuns);
+    $("err").textContent = "";
+    loadedAt = new Date();
+  } catch (e) { $("err").textContent = "Fehler: " + e.message; return; }
+  await loadXYIndex();
+  const ts = new Set(), names = new Set(), snames = new Set();
+  for (const xi of xyIdx) if (xi) for (const t of xi.t) ts.add(t);
+  for (const r of runs) for (const [f, frs] of Object.entries(r.fields)) {
+    names.add(f); for (const fr of frs) ts.add(fr.t);
+  }
+  for (const r of runs) for (const s of Object.keys(r.series || {})) snames.add(s);
+  const oldT = times[idx], atEnd = idx === times.length - 1;
+  times = [...ts].sort((a, b) => a - b);
+  if (!keepState) {
+    for (const f of DEFAULT_FIELDS) if (names.has(f)) selected.add(f);
+    if (selected.size === 0 && names.size) [...names].sort().slice(0, 3).forEach(f => selected.add(f));
+    for (const s of DEFAULT_SERIES) if (snames.has(s)) selSeries.add(s);
+    if (!names.size && !selSeries.size) [...snames].slice(0, 3).forEach(s => selSeries.add(s));
+    idx = 0;
+  } else if (oldT !== undefined) {
+    idx = atEnd ? times.length - 1 : Math.max(0, times.findIndex(t => t >= oldT));
+  }
+  buildSidebar([...names].sort(), [...snames]);
+  buildXYControls();
+  $("slider").max = Math.max(0, times.length - 1);
+  $("status").textContent = `geladen ${loadedAt.toLocaleTimeString()} · ${times.length} Zeitschritte` +
+    (times.length ? ` bis t = ${+times[times.length - 1].toPrecision(6)}` : "");
+  yCache.clear();
+  layout();
+}
+
+function buildSidebar(names, snames) {
+  $("runs").innerHTML = runs.map((r, i) =>
+    `<div><span style="background:${COLORS[i % COLORS.length]}"></span>${r.name}</div>`).join("");
+  const checks = (id, list, set) => {
+    const box = $(id); box.innerHTML = "";
+    if (!list.length) box.innerHTML = `<span class="hint">keine</span>`;
+    for (const n of list) {
+      const l = document.createElement("label");
+      l.innerHTML = `<input type="checkbox" ${set.has(n) ? "checked" : ""}> `;
+      l.appendChild(document.createTextNode(n.includes("/") ? n.split("/").slice(1).join("/") : n));
+      l.firstChild.onchange = e => { e.target.checked ? set.add(n) : set.delete(n); layout(); };
+      box.appendChild(l);
+    }
+  };
+  checks("fields", names, selected);
+  // series "file/column" (gw/*.ts) in a collapsible group per file
+  const plain = snames.filter(n => !n.includes("/")), groups = {};
+  for (const n of snames) if (n.includes("/")) (groups[n.split("/")[0]] ||= []).push(n);
+  checks("series", plain, selSeries);
+  for (const [g, list] of Object.entries(groups).sort()) {
+    const det = document.createElement("details");
+    det.open = list.some(n => selSeries.has(n));
+    det.innerHTML = `<summary>${g}</summary><div></div>`;
+    const div = det.lastChild; div.id = "series-" + g;
+    $("series").appendChild(det);
+    checks(div.id, list, selSeries);
+  }
+}
+
+// frame of a field closest to time t (at or before)
+function frameAt(frs, t) {
+  if (!frs || !frs.length) return null;
+  let lo = 0, hi = frs.length - 1;
+  if (t <= frs[0].t) return frs[0];
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (frs[m].t <= t + 1e-12) lo = m; else hi = m - 1; }
+  return frs[lo];
+}
+
+function fullXRange() {
+  let lo = Infinity, hi = -Infinity;
+  const logx = $("logx").checked;
+  for (const r of runs) for (const f of selected) for (const fr of (r.fields[f] || []).slice(0, 1))
+    for (const x of fr.x) { if (logx && x <= 0) continue; lo = Math.min(lo, x); hi = Math.max(hi, x); }
+  return [lo, hi];
+}
+function xRange() { return xr || fullXRange(); }
+
+const yCache = new Map();
+function yRange(field, frameOnly) {
+  const [x0, x1] = xRange();
+  const logy = logY.has("f:" + field);
+  const key = field + "|" + x0 + "|" + x1 + "|" + (frameOnly ? idx : "g") + "|" + logy;
+  if (yCache.has(key)) return yCache.get(key);
+  let lo = Infinity, hi = -Infinity;
+  for (const r of runs) {
+    const frs = r.fields[field] || [];
+    const list = frameOnly ? [frameAt(frs, times[idx])] : frs;
+    for (const fr of list) if (fr) fr.x.forEach((x, i) => {
+      const y = logy ? logOf(fr.y[i]) : fr.y[i];
+      if (y === null || x < x0 || x > x1) return;
+      lo = Math.min(lo, y); hi = Math.max(hi, y);
+    });
+  }
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  if (lo === hi) { lo -= 0.5 * Math.abs(lo) || 0.5; hi += 0.5 * Math.abs(hi) || 0.5; }
+  const pad = 0.05 * (hi - lo);
+  const res = [lo - pad, hi + pad];
+  if (!frameOnly) yCache.set(key, res);
+  return res;
+}
+
+function layout() {
+  const main = $("plots");
+  main.innerHTML = "";
+  const fields = [...selected].sort(), sers = [...selSeries];
+  const meshH = $("mesh").checked && fields.length ? 30 + 16 * boxLevels(currentBoxes()).length : 0;
+  const xyOn = xyShown();
+  const xyH = xyOn ? Math.round(Math.max(320, Math.min(main.clientWidth * 0.62, (main.clientHeight - 20) * (fields.length + sers.length ? 0.62 : 1)))) : 0;
+  if (xyOn) {
+    const div = document.createElement("div"); div.className = "panel"; div.id = "xypanel";
+    const c = document.createElement("canvas"); c.id = "xycanvas"; c.style.height = xyH + "px";
+    div.appendChild(c); main.appendChild(div); attachXY(c);
+  }
+  const h = Math.max(150, Math.floor((main.clientHeight - 12 - meshH - xyH) / Math.max(1, fields.length + sers.length)) - 8);
+  for (const f of fields) {
+    const div = document.createElement("div"); div.className = "panel";
+    const c = document.createElement("canvas"); c.dataset.field = f; c.style.height = h + "px";
+    div.appendChild(c); addLogButton(div, "f:" + f); main.appendChild(div);
+    attachZoom(c);
+  }
+  if ($("mesh").checked && fields.length) {
+    const div = document.createElement("div"); div.className = "panel"; div.id = "meshpanel";
+    const c = document.createElement("canvas"); c.id = "meshcanvas";
+    div.appendChild(c); main.appendChild(div); attachZoom(c);
+  }
+  for (const s of sers) {
+    const div = document.createElement("div"); div.className = "panel";
+    const c = document.createElement("canvas"); c.dataset.series = s; c.style.height = h + "px";
+    div.appendChild(c); addLogButton(div, "s:" + s); main.appendChild(div);
+    attachZoom(c, setT);
+    c.addEventListener("mousemove", e => { c._hover = e.offsetX; drawSeries(); });
+    c.addEventListener("mouseleave", () => { c._hover = null; drawSeries(); });
+  }
+  draw();
+}
+
+// the levels of a list of boxes (sorted)
+function boxLevels(boxes) { return [...new Set(boxes.map(b => b.l))].sort((a, b) => a - b); }
+
+// boxes of the current time (first run that has them)
+function currentBoxes() {
+  for (const r of runs) for (const f of [...selected].sort()) {
+    const fr = frameAt(r.fields[f], times[idx]);
+    if (fr && fr.boxes && fr.boxes.length) return fr.boxes;
+  }
+  return [];
+}
+
+function niceTicks(lo, hi, n) {
+  const span = hi - lo, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 5, 10].map(m => m * mag).find(s => span / s <= n) || 10 * mag;
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-12 * span; v += step) out.push(v);
+  return out;
+}
+const fmt = v => { const a = Math.abs(v); return (a !== 0 && (a < 1e-3 || a >= 1e5)) ? v.toExponential(1) : +v.toPrecision(4) + ""; };
+
+function draw() {
+  $("slider").value = idx;
+  const t = times[idx];
+  $("time").textContent = t === undefined ? "" : `t = ${(+t.toPrecision(8))}   (${idx + 1}/${times.length})`;
+  const logx = $("logx").checked, perFrame = $("yscale").value === "frame", pts = $("pts").checked;
+  const [x0, x1] = xRange();
+  const X = x => logx ? Math.log10(x) : x;
+  for (const c of document.querySelectorAll("canvas[data-field]")) {
+    const f = c.dataset.field, dpr = window.devicePixelRatio || 1;
+    const W = c.clientWidth, H = c.clientHeight;
+    c.width = W * dpr; c.height = H * dpr;
+    const g = c.getContext("2d"); g.scale(dpr, dpr);
+    const L = 64, R = 12, T = 20, B = 22, pw = W - L - R, ph = H - T - B;
+    const [y0, y1] = yRange(f, perFrame);
+    const logy = logY.has("f:" + f), Y = y => logy ? logOf(y) : y;
+    const sx = x => L + (X(x) - X(x0)) / (X(x1) - X(x0)) * pw;
+    const sy = y => T + (1 - (y - y0) / (y1 - y0)) * ph;
+    c._map = { L, pw, x0, x1, logx };
+    g.font = "11px -apple-system, sans-serif"; g.fillStyle = "#6b6b70"; g.strokeStyle = "#eeeeec"; g.lineWidth = 1;
+    // grid + ticks
+    g.textAlign = "right"; g.textBaseline = "middle";
+    for (const [v, lab] of yTicks(y0, y1, Math.max(2, ph / 35), logy)) {
+      const y = sy(v); g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); g.fillText(lab, L - 6, y);
+    }
+    g.textAlign = "center"; g.textBaseline = "top";
+    const xt = logx ? niceTicks(Math.log10(x0), Math.log10(x1), 8).filter(v => Number.isInteger(Math.round(v * 1e9) / 1e9)).map(v => Math.pow(10, v))
+                    : niceTicks(x0, x1, Math.max(3, pw / 90));
+    for (const v of xt) { const x = sx(v); g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke(); g.fillText(fmt(v), x, T + ph + 5); }
+    if (!logy && y0 < 0 && y1 > 0) { g.strokeStyle = "#c9c9c6"; g.beginPath(); g.moveTo(L, sy(0)); g.lineTo(L + pw, sy(0)); g.stroke(); }
+    g.strokeStyle = "#d0d0cd"; g.strokeRect(L, T, pw, ph);
+    g.fillStyle = "#1d1d1f"; g.textAlign = "left"; g.font = "600 12px -apple-system, sans-serif";
+    g.fillText(f + (logy ? "  (log |y|)" : ""), L + 6, 4);
+    // mesh: level boundaries
+    const showMesh = $("mesh").checked, boxes = showMesh ? currentBoxes() : [];
+    g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+    if (showMesh) {
+      const allLo = Math.min(...boxes.map(b => b.lo)), allHi = Math.max(...boxes.map(b => b.hi));
+      g.setLineDash([4, 3]); g.lineWidth = 1; g.font = "10px -apple-system, sans-serif"; g.textBaseline = "top";
+      for (const b of boxes) for (const xb of [b.lo, b.hi]) {
+        if (xb <= allLo + 1e-12 || xb >= allHi - 1e-12) continue; // outer boundary
+        if ((logx && xb <= 0) || xb < x0 || xb > x1) continue;
+        const px = sx(xb);
+        g.strokeStyle = levColor(b.l); g.beginPath(); g.moveTo(px, T); g.lineTo(px, T + ph); g.stroke();
+        g.fillStyle = levColor(b.l); g.textAlign = "left"; g.fillText("l" + b.l, px + 2, T + 2);
+      }
+      g.setLineDash([]);
+    }
+    // data
+    runs.forEach((r, ri) => {
+      const fr = frameAt(r.fields[f], t); if (!fr) return;
+      const col = COLORS[ri % COLORS.length];
+      g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1.6; g.beginPath();
+      let pen = false;
+      fr.x.forEach((x, i) => {
+        const y = Y(fr.y[i]);
+        if (y === null || (logx && x <= 0)) { pen = false; return; }
+        const px = sx(x), py = sy(y);
+        pen ? g.lineTo(px, py) : g.moveTo(px, py); pen = true;
+      });
+      g.stroke();
+      if (pts) fr.x.forEach((x, i) => {
+        const y = Y(fr.y[i]); if (y === null || (logx && x <= 0)) return;
+        if (fr.lev && runs.length === 1) g.fillStyle = levColor(fr.lev[i]);
+        g.fillRect(sx(x) - 1.5, sy(y) - 1.5, 3, 3);
+      });
+    });
+    g.restore();
+    if (c._sel) { g.fillStyle = "rgba(42,111,219,.12)"; g.fillRect(Math.min(c._sel[0], c._sel[1]), T, Math.abs(c._sel[1] - c._sel[0]), ph); }
+  }
+  drawMesh();
+  drawSeries();
+  drawXY();
+}
+
+function fullTRange() {
+  let lo = Infinity, hi = -Infinity;
+  for (const r of runs) for (const s of selSeries) {
+    const d = (r.series || {})[s]; if (!d || !d.t.length) continue;
+    lo = Math.min(lo, d.t[0]); hi = Math.max(hi, d.t[d.t.length - 1]);
+  }
+  if (!isFinite(lo)) return [0, 1];
+  if (lo === hi) hi = lo + 1;
+  return [lo, hi];
+}
+
+// value of a series at time t (linear interpolation), null outside
+function seriesAt(d, t) {
+  const T = d.t; if (!T.length || t < T[0] || t > T[T.length - 1]) return null;
+  let lo = 0, hi = T.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] <= t) lo = m; else hi = m; }
+  const a = d.y[lo], b = d.y[hi];
+  if (a === null || b === null) return a === null ? b : a;
+  return T[hi] === T[lo] ? a : a + (b - a) * (t - T[lo]) / (T[hi] - T[lo]);
+}
+
+// time series: one graph per quantity, one line per run
+function drawSeries() {
+  const [t0, t1] = tr || fullTRange(), tNow = times[idx];
+  for (const c of document.querySelectorAll("canvas[data-series]")) {
+    const s = c.dataset.series, dpr = window.devicePixelRatio || 1;
+    const W = c.clientWidth, H = c.clientHeight;
+    c.width = W * dpr; c.height = H * dpr;
+    const g = c.getContext("2d"); g.scale(dpr, dpr);
+    const L = 64, R = 12, T = 20, B = 22, pw = W - L - R, ph = H - T - B;
+    const logy = logY.has("s:" + s), Y = y => logy ? logOf(y) : y;
+    let y0 = Infinity, y1 = -Infinity;
+    for (const r of runs) {
+      const d = (r.series || {})[s]; if (!d) continue;
+      d.t.forEach((t, i) => { const y = Y(d.y[i]); if (y === null || t < t0 || t > t1) return; y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+    }
+    if (!isFinite(y0)) { y0 = 0; y1 = 1; }
+    if (y0 === y1) { y0 -= 0.5 * Math.abs(y0) || 0.5; y1 += 0.5 * Math.abs(y1) || 0.5; }
+    const pad = 0.05 * (y1 - y0); y0 -= pad; y1 += pad;
+    const sx = t => L + (t - t0) / (t1 - t0) * pw, sy = y => T + (1 - (y - y0) / (y1 - y0)) * ph;
+    c._map = { L, pw, x0: t0, x1: t1, logx: false };
+    g.font = "11px -apple-system, sans-serif"; g.fillStyle = "#6b6b70"; g.strokeStyle = "#eeeeec"; g.lineWidth = 1;
+    g.textAlign = "right"; g.textBaseline = "middle";
+    for (const [v, lab] of yTicks(y0, y1, Math.max(2, ph / 35), logy)) {
+      const y = sy(v); g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke();
+      g.fillText(lab, L - 6, y);
+    }
+    g.textAlign = "center"; g.textBaseline = "top";
+    for (const v of niceTicks(t0, t1, Math.max(3, pw / 90))) { const x = sx(v); g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke(); g.fillText(fmt(v), x, T + ph + 5); }
+    if (!logy && y0 < 0 && y1 > 0) { g.strokeStyle = "#c9c9c6"; g.beginPath(); g.moveTo(L, sy(0)); g.lineTo(L + pw, sy(0)); g.stroke(); }
+    g.strokeStyle = "#d0d0cd"; g.strokeRect(L, T, pw, ph);
+    g.fillStyle = "#1d1d1f"; g.textAlign = "left"; g.font = "600 12px -apple-system, sans-serif";
+    g.fillText(s + (logy ? "  (log |y|)" : "") + "   über t", L + 6, 4);
+    g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+    // current time of the 1D frames
+    if (tNow !== undefined && tNow >= t0 && tNow <= t1) {
+      g.strokeStyle = "#9a9a9e"; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(sx(tNow), T); g.lineTo(sx(tNow), T + ph); g.stroke(); g.setLineDash([]);
+    }
+    runs.forEach((r, ri) => {
+      const d = (r.series || {})[s]; if (!d) return;
+      const col = COLORS[ri % COLORS.length];
+      g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1.6; g.beginPath();
+      let pen = false;
+      d.t.forEach((t, i) => {
+        const y = Y(d.y[i]); if (y === null) { pen = false; return; }
+        pen ? g.lineTo(sx(t), sy(y)) : g.moveTo(sx(t), sy(y)); pen = true;
+      });
+      g.stroke();
+      if ($("pts").checked) d.t.forEach((t, i) => { const y = Y(d.y[i]); if (y !== null) g.fillRect(sx(t) - 1.5, sy(y) - 1.5, 3, 3); });
+      if (tNow !== undefined) { const v = Y(seriesAt(d, tNow)); if (v !== null) { g.beginPath(); g.arc(sx(tNow), sy(v), 3.5, 0, 7); g.fill(); } }
+    });
+    g.restore();
+    // mouse readout
+    if (c._hover != null && !c._sel && c._hover >= L && c._hover <= L + pw) {
+      const t = t0 + (c._hover - L) / pw * (t1 - t0);
+      g.strokeStyle = "#1d1d1f"; g.globalAlpha = 0.35; g.beginPath(); g.moveTo(c._hover, T); g.lineTo(c._hover, T + ph); g.stroke(); g.globalAlpha = 1;
+      const lines = [`t = ${+t.toPrecision(6)}`];
+      const cols = ["#1d1d1f"];
+      runs.forEach((r, ri) => {
+        const d = (r.series || {})[s]; if (!d) return;
+        const v = seriesAt(d, t);
+        lines.push(`${r.name}: ${v === null ? "–" : (+v.toPrecision(6))}`); cols.push(COLORS[ri % COLORS.length]);
+      });
+      g.font = "11px -apple-system, sans-serif";
+      const w = Math.max(...lines.map(l => g.measureText(l).width)) + 12, hh = 15 * lines.length + 6;
+      let bx = c._hover + 10; if (bx + w > L + pw) bx = c._hover - 10 - w;
+      g.fillStyle = "rgba(255,255,255,.92)"; g.strokeStyle = "#d0d0cd"; g.fillRect(bx, T + 4, w, hh); g.strokeRect(bx, T + 4, w, hh);
+      g.textAlign = "left"; g.textBaseline = "top";
+      lines.forEach((l, i) => { g.fillStyle = cols[i]; g.fillText(l, bx + 6, T + 7 + 15 * i); });
+    }
+    if (c._sel) { g.fillStyle = "rgba(42,111,219,.12)"; g.fillRect(Math.min(c._sel[0], c._sel[1]), T, Math.abs(c._sel[1] - c._sel[0]), ph); }
+  }
+}
+function setT(r) { tr = r; draw(); }
+
+// strip with one row per level (a level can have several boxes): box
+// extent (light), region where the level is the finest (dark) and the
+// cell faces
+function drawMesh() {
+  const c = $("meshcanvas"); if (!c) return;
+  const boxes = currentBoxes().slice().sort((a, b) => a.l - b.l || a.lo - b.lo);
+  const levels = boxLevels(boxes);
+  const dpr = window.devicePixelRatio || 1, rowH = 16, T = 6, B = 18;
+  c.style.height = (T + B + rowH * Math.max(1, levels.length)) + "px";
+  const W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const L = 64, R = 12, pw = W - L - R, logx = $("logx").checked;
+  const [x0, x1] = xRange();
+  const X = x => logx ? Math.log10(Math.max(x, x0)) : x;
+  const sx = x => L + (X(x) - X(x0)) / (X(x1) - X(x0)) * pw;
+  const clampX = px => Math.max(L, Math.min(L + pw, px));
+  c._map = { L, pw, x0, x1, logx };
+  g.font = "10px -apple-system, sans-serif"; g.textBaseline = "middle";
+  if (!boxes.length) { g.fillStyle = "#6b6b70"; g.fillText("keine Level-Information", L, H / 2); return; }
+  levels.forEach((l, i) => {
+    const b0 = boxes.find(o => o.l === l);
+    g.fillStyle = "#1d1d1f"; g.textAlign = "right";
+    g.fillText(`l${l}  h=${+b0.h.toPrecision(3)}`, L - 4, T + i * rowH + rowH / 2);
+  });
+  boxes.forEach(b => {
+    const y = T + levels.indexOf(b.l) * rowH, col = levColor(b.l);
+    const finer = boxes.filter(o => o.l === b.l + 1);
+    const a = clampX(sx(b.lo)), e = clampX(sx(b.hi));
+    g.globalAlpha = 0.18; g.fillStyle = col; g.fillRect(a, y + 2, e - a, rowH - 4);
+    // active part: box minus the next finer box
+    g.globalAlpha = 0.55;
+    let parts = [[b.lo, b.hi]];
+    for (const f of finer) parts = parts.flatMap(([p, q]) => [[p, Math.min(q, f.lo)], [Math.max(p, f.hi), q]]);
+    for (const [p, q] of parts) if (q > p) { const pa = clampX(sx(p)), pb = clampX(sx(q)); g.fillRect(pa, y + 2, pb - pa, rowH - 4); }
+    g.globalAlpha = 1;
+    // cell faces, if they are at least 3 px apart
+    if (b.h > 0) {
+      g.strokeStyle = col; g.lineWidth = 1; g.beginPath();
+      const k0 = Math.max(0, Math.floor((Math.max(x0, b.lo) - b.lo) / b.h)), k1 = Math.ceil((Math.min(x1, b.hi) - b.lo) / b.h);
+      let last = -1e9, drawn = 0;
+      for (let k = k0; k <= k1 && drawn < 4000; k++) {
+        const xf = b.lo + k * b.h; if (logx && xf <= 0) continue;
+        const px = sx(xf); if (px < L || px > L + pw) continue;
+        if (px - last < 3) continue;
+        g.moveTo(px, y + 3); g.lineTo(px, y + rowH - 3); last = px; drawn++;
+      }
+      g.stroke();
+    }
+  });
+  g.fillStyle = "#6b6b70"; g.textAlign = "left";
+  g.fillText("Mesh (Zellgrenzen, Linien < 3 px Abstand ausgelassen)", L, H - B / 2);
+}
+
+function attachZoom(c, set = setX) {
+  const toX = px => { const m = c._map, u = (px - m.L) / m.pw;
+    return m.logx ? Math.pow(10, Math.log10(m.x0) + u * (Math.log10(m.x1) - Math.log10(m.x0))) : m.x0 + u * (m.x1 - m.x0); };
+  c.onmousedown = e => { c._sel = [e.offsetX, e.offsetX]; };
+  c.onmousemove = e => { if (c._sel) { c._sel[1] = e.offsetX; draw(); } };
+  c.onmouseup = e => {
+    const s = c._sel; c._sel = null;
+    if (s && Math.abs(s[1] - s[0]) > 4) { const a = toX(Math.min(...s)), b = toX(Math.max(...s)); set([a, b]); }
+    else if (set === setT && s) { jumpTo(toX(s[0])); } else draw();
+  };
+  c.onmouseleave = () => { if (c._sel) { c._sel = null; draw(); } };
+  c.ondblclick = () => set(null);
+}
+function setX(r) {
+  xr = r;
+  $("xmin").value = r ? +r[0].toPrecision(6) : ""; $("xmax").value = r ? +r[1].toPrecision(6) : "";
+  draw();
+}
+
+// click into a time series: go to the 1D frame closest to t
+function jumpTo(t) {
+  if (!times.length) { draw(); return; }
+  setPlay(false);
+  let best = 0; times.forEach((v, i) => { if (Math.abs(v - t) < Math.abs(times[best] - t)) best = i; });
+  idx = best; draw();
+}
+
+function step(d) {
+  if (!times.length) return;
+  idx += d;
+  if (idx >= times.length) idx = $("loop").checked ? 0 : times.length - 1;
+  if (idx < 0) idx = 0;
+  draw();
+}
+function setPlay(p) {
+  playing = p; clearInterval(timer);
+  $("play").textContent = p ? "⏸ Stop" : "▶ Play";
+  if (p) timer = setInterval(() => {
+    if (!$("loop").checked && idx >= times.length - 1) { setPlay(false); return; }
+    step(1);
+  }, 1000 / +$("fps").value);
+}
+
+// ---------------------------------------------------------------- 2D view
+// Colour map of the plane z = 0 from the VTK output (vtk/xy.pvd): the
+// finest box containing a point wins; runs stored with symmetry (x >= 0
+// and/or y >= 0 only) are mirrored with the parity of the field.
+let xyIdx = [], xyRun = 0, xyField = null, xyView = null, xyFixed = null;
+const xyCache = new Map();
+const VIRIDIS = ["#440154", "#482878", "#3e4a89", "#31688e", "#26828e", "#1f9e89", "#35b779", "#6ece58", "#b5de2b", "#fde725"];
+const xyLUT = (() => {
+  const rgb = VIRIDIS.map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+  const lut = new Uint8ClampedArray(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const f = i / 255 * (rgb.length - 1), k = Math.min(rgb.length - 2, Math.floor(f)), w = f - k;
+    for (let c = 0; c < 3; c++) lut[3 * i + c] = rgb[k][c] * (1 - w) + rgb[k + 1][c] * w;
+  }
+  return lut;
+})();
+
+// parity of a field under the reflection of axis a ("x" or "y")
+function parity(name, a) {
+  const m = name.match(/[a-zA-Z]*?([xyz]{1,2})$/);
+  if (!m) return 1;
+  return (m[1].split(a).length - 1) % 2 ? -1 : 1;
+}
+
+async function loadXYIndex() {
+  xyIdx = await Promise.all(rawRuns.map((_, i) =>
+    fetch("api/xy?run=" + i).then(r => r.ok ? r.json() : null).catch(() => null)));
+  xyCache.clear();
+}
+function xyShown() { return $("xyshow") && $("xyshow").checked && xyIdx[xyRun] && xyIdx[xyRun].t.length > 0; }
+
+function buildXYControls() {
+  const box = $("xyctl");
+  const avail = xyIdx.map((x, i) => x && x.t.length ? i : -1).filter(i => i >= 0);
+  if (!avail.length) { box.innerHTML = `<span class="hint">keine (vtk/xy.pvd)</span>`; return; }
+  if (!avail.includes(xyRun)) xyRun = avail[0];
+  const fields = xyIdx[xyRun].fields;
+  if (!fields.includes(xyField)) xyField = fields.includes("alpha") ? "alpha" : fields[0];
+  const was = $("xyshow") ? $("xyshow").checked : true;
+  const opt = (v, t, sel) => `<option value="${v}" ${sel ? "selected" : ""}>${t}</option>`;
+  const st = id => $(id) ? ($(id).checked ? "checked" : "") : (id === "xylog" || id === "xyfix" ? "" : "checked");
+  box.innerHTML =
+    `<label><input id="xyshow" type="checkbox" ${was ? "checked" : ""}> anzeigen</label>` +
+    (avail.length > 1 ? `<label>Lauf <select id="xyrun">${avail.map(i => opt(i, runs[i].name, i === xyRun)).join("")}</select></label>` : "") +
+    `<label>Feld <select id="xyfield">${fields.map(f => opt(f, f, f === xyField)).join("")}</select></label>` +
+    `<label><input id="xylog" type="checkbox" ${st("xylog")}> log10 |f|</label>` +
+    `<label><input id="xyboxes" type="checkbox" ${st("xyboxes")}> Boxen</label>` +
+    `<label><input id="xytracks" type="checkbox" ${st("xytracks")}> Spuren</label>` +
+    `<label title="Farbskala des aktuellen Bildes festhalten (z.B. für Play)"><input id="xyfix" type="checkbox" ${st("xyfix")}> Farbskala festhalten</label>`;
+  $("xyshow").onchange = layout;
+  if ($("xyrun")) $("xyrun").onchange = e => { xyRun = +e.target.value; xyView = null; xyFixed = null; buildXYControls(); layout(); };
+  $("xyfield").onchange = e => { xyField = e.target.value; xyFixed = null; drawXY(); };
+  $("xylog").onchange = () => { xyFixed = null; drawXY(); };
+  $("xyfix").onchange = () => { xyFixed = null; drawXY(); };
+  $("xyboxes").onchange = drawXY; $("xytracks").onchange = drawXY;
+}
+
+// output number of the 2D data at time t (last one at or before t)
+function xyFrameAt(t) {
+  const ts = xyIdx[xyRun].t;
+  if (t === undefined) return ts.length - 1;
+  let n = 0;
+  for (let i = 0; i < ts.length; i++) if (ts[i] <= t + 1e-9) n = i;
+  return n;
+}
+
+function xyGet(n, field) {
+  const key = xyRun + "|" + n + "|" + field;
+  if (!xyCache.has(key)) {
+    const p = fetch(`api/xy?run=${xyRun}&n=${n}&field=${encodeURIComponent(field)}`)
+      .then(r => { if (!r.ok) throw new Error("2D: " + r.status); return r.json(); })
+      .then(d => {
+        for (const b of d.boxes) {
+          const raw = atob(b.data), u8 = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
+          b.v = new Float32Array(u8.buffer); delete b.data;
+          b.x1 = b.x0 + b.nx * b.h; b.y1 = b.y0 + b.ny * b.h;
+        }
+        d.boxes.sort((a, b) => b.l - a.l); // finest first
+        const v = { ...d, ready: true }; xyCache.set(key, v); return v;
+      })
+      .catch(e => { xyCache.delete(key); $("err").textContent = e.message; });
+    xyCache.set(key, p);
+    if (xyCache.size > 120) xyCache.delete(xyCache.keys().next().value);
+  }
+  return xyCache.get(key);
+}
+
+// geometry of the current data: domain, mirroring
+function xyGeom(d) {
+  const l0 = d.boxes.filter(b => b.l === d.boxes[d.boxes.length - 1].l);
+  let X0 = Math.min(...l0.map(b => b.x0)), X1 = Math.max(...l0.map(b => b.x1));
+  let Y0 = Math.min(...l0.map(b => b.y0)), Y1 = Math.max(...l0.map(b => b.y1));
+  const full = $("fullx").checked;
+  const mx = full && X0 >= -1e-12, my = full && Y0 >= -1e-12;
+  if (mx) X0 = -X1;
+  if (my) Y0 = -Y1;
+  return { X0, X1, Y0, Y1, mx, my, px: parity(xyField, "x"), py: parity(xyField, "y") };
+}
+
+// value at (x,y) (null outside)
+function xySample(d, G, x, y) {
+  let s = 1;
+  if (G.mx && x < 0) { x = -x; s *= G.px; }
+  if (G.my && y < 0) { y = -y; s *= G.py; }
+  for (const b of d.boxes) {
+    if (x < b.x0 || x >= b.x1 || y < b.y0 || y >= b.y1) continue;
+    const i = Math.min(b.nx - 1, Math.floor((x - b.x0) / b.h)), j = Math.min(b.ny - 1, Math.floor((y - b.y0) / b.h));
+    return s * b.v[j * b.nx + i];
+  }
+  return null;
+}
+
+const XYM = { L: 54, R: 78, T: 22, B: 26 };
+function drawXY() {
+  const c = $("xycanvas");
+  if (!c || !xyShown()) return;
+  const n = xyFrameAt(times[idx]), d = xyGet(n, xyField);
+  if (!d || !d.ready) { if (d && d.then) d.then(() => drawXY()); return; }
+  if (playing) { const nn = n + 1; if (nn < xyIdx[xyRun].t.length) xyGet(nn, xyField); }
+  const dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const { L, R, T, B } = XYM, pw = W - L - R, ph = H - T - B;
+  if (pw < 20 || ph < 20) return;
+  const G = xyGeom(d);
+  if (!xyView) xyView = { cx: (G.X0 + G.X1) / 2, cy: (G.Y0 + G.Y1) / 2, upp: Math.max((G.X1 - G.X0) / pw, (G.Y1 - G.Y0) / ph) };
+  const V = xyView, wx = px => V.cx + (px - pw / 2) * V.upp, wy = py => V.cy - (py - ph / 2) * V.upp;
+  const sx = x => L + pw / 2 + (x - V.cx) / V.upp, sy = y => T + ph / 2 - (y - V.cy) / V.upp;
+  c._map = { wx, wy, d, G };
+  // sample at css-pixel resolution
+  const logv = $("xylog").checked, vals = new Float32Array(pw * ph);
+  let lo = Infinity, hi = -Infinity;
+  for (let j = 0; j < ph; j++) {
+    const y = wy(j + 0.5);
+    for (let i = 0; i < pw; i++) {
+      let v = xySample(d, G, wx(i + 0.5), y);
+      if (v !== null && logv) v = v === 0 ? NaN : Math.log10(Math.abs(v));
+      if (v === null || !isFinite(v)) { vals[j * pw + i] = NaN; continue; }
+      vals[j * pw + i] = v;
+      if (v < lo) lo = v; if (v > hi) hi = v;
+    }
+  }
+  if ($("xyfix").checked) { if (!xyFixed && isFinite(lo)) xyFixed = [lo, hi]; if (xyFixed) [lo, hi] = xyFixed; }
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  if (hi === lo) { hi = lo + (Math.abs(lo) || 1) * 1e-6; }
+  const img = g.createImageData(pw, ph), px = img.data;
+  for (let k = 0; k < pw * ph; k++) {
+    const v = vals[k];
+    if (isNaN(v)) { px[4 * k] = px[4 * k + 1] = px[4 * k + 2] = 235; px[4 * k + 3] = 255; continue; }
+    const q = Math.max(0, Math.min(255, Math.round((v - lo) / (hi - lo) * 255)));
+    px[4 * k] = xyLUT[3 * q]; px[4 * k + 1] = xyLUT[3 * q + 1]; px[4 * k + 2] = xyLUT[3 * q + 2]; px[4 * k + 3] = 255;
+  }
+  // putImageData ignores the transform: draw via an offscreen canvas
+  const off = document.createElement("canvas"); off.width = pw; off.height = ph;
+  off.getContext("2d").putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(off, L, T, pw, ph);
+  g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+  // boxes (with their mirror images)
+  const mir = (x0, x1, y0, y1, f) => {
+    f(x0, x1, y0, y1);
+    if (G.mx) f(-x1, -x0, y0, y1);
+    if (G.my) f(x0, x1, -y1, -y0);
+    if (G.mx && G.my) f(-x1, -x0, -y1, -y0);
+  };
+  if ($("xyboxes").checked) {
+    g.lineWidth = 1;
+    for (const b of d.boxes) {
+      g.strokeStyle = levColor(b.l);
+      mir(b.x0, b.x1, b.y0, b.y1, (a0, a1, b0, b1) => g.strokeRect(sx(a0), sy(b1), (a1 - a0) / V.upp, (b1 - b0) / V.upp));
+    }
+  }
+  // puncture tracks up to the time of the 2D data
+  const ser = (runs[xyRun] && runs[xyRun].series) || {};
+  if ($("xytracks").checked) for (const k of Object.keys(ser)) {
+    const m = k.match(/^(punc\d*)_x$/); if (!m || !ser[m[1] + "_y"]) continue;
+    const X = ser[k], Y = ser[m[1] + "_y"];
+    for (const [fx, fy] of [[1, 1], ...(G.mx ? [[-1, 1]] : []), ...(G.my ? [[1, -1]] : []), ...(G.mx && G.my ? [[-1, -1]] : [])]) {
+      let last = null;
+      g.beginPath();
+      for (let i = 0; i < X.t.length && X.t[i] <= d.t + 1e-9; i++) {
+        if (X.y[i] === null || Y.y[i] === null) continue;
+        const p = [sx(fx * X.y[i]), sy(fy * Y.y[i])];
+        last ? g.lineTo(...p) : g.moveTo(...p); last = p;
+      }
+      g.strokeStyle = "rgba(0,0,0,.55)"; g.lineWidth = 3; g.stroke();
+      g.strokeStyle = "#fff"; g.lineWidth = 1.3; g.stroke();
+      if (last) { g.beginPath(); g.arc(last[0], last[1], 4, 0, 2 * Math.PI); g.fillStyle = "#fff"; g.fill(); g.strokeStyle = "#000"; g.lineWidth = 1; g.stroke(); }
+    }
+  }
+  g.restore();
+  // axes
+  g.strokeStyle = "#999"; g.lineWidth = 1; g.strokeRect(L + 0.5, T + 0.5, pw - 1, ph - 1);
+  g.fillStyle = "#444"; g.font = "11px sans-serif";
+  g.textAlign = "center"; g.textBaseline = "top";
+  for (const v of niceTicks(wx(0), wx(pw), Math.max(2, pw / 80))) {
+    g.fillRect(sx(v), T + ph, 1, 4); g.fillText(fmt(v), sx(v), T + ph + 6);
+  }
+  g.textAlign = "right"; g.textBaseline = "middle";
+  for (const v of niceTicks(wy(ph), wy(0), Math.max(2, ph / 60))) {
+    g.fillRect(L - 4, sy(v), 4, 1); g.fillText(fmt(v), L - 7, sy(v));
+  }
+  g.textAlign = "left"; g.textBaseline = "alphabetic"; g.font = "600 12px sans-serif";
+  const tt = +d.t.toPrecision(8);
+  g.fillText(`${xyField}${logv ? " (log10 |f|)" : ""}   z = 0   t = ${tt}` + (runs.length > 1 ? `   ${runs[xyRun].name}` : ""), L, 15);
+  // colour bar
+  const cbx = L + pw + 14, cbw = 14;
+  for (let j = 0; j < ph; j++) {
+    const q = Math.round((1 - j / (ph - 1)) * 255);
+    g.fillStyle = `rgb(${xyLUT[3 * q]},${xyLUT[3 * q + 1]},${xyLUT[3 * q + 2]})`; g.fillRect(cbx, T + j, cbw, 1);
+  }
+  g.strokeStyle = "#999"; g.strokeRect(cbx + 0.5, T + 0.5, cbw - 1, ph - 1);
+  g.fillStyle = "#444"; g.font = "11px sans-serif"; g.textAlign = "left"; g.textBaseline = "middle";
+  for (const v of niceTicks(lo, hi, 6)) {
+    const y = T + (1 - (v - lo) / (hi - lo)) * ph;
+    if (y < T - 1 || y > T + ph + 1) continue;
+    g.fillRect(cbx + cbw, y, 3, 1); g.fillText(fmt(v), cbx + cbw + 5, y);
+  }
+  // hover
+  if (c._hover) {
+    const [hx, hy] = c._hover, x = wx(hx - L), y = wy(hy - T), v = xySample(d, G, x, y);
+    const txt = `x = ${fmt(x)}, y = ${fmt(y)}: ${v === null ? "–" : (+v.toPrecision(6))}`;
+    g.font = "12px sans-serif"; const tw = g.measureText(txt).width;
+    g.fillStyle = "rgba(255,255,255,.85)"; g.fillRect(L + 4, T + 4, tw + 10, 18);
+    g.fillStyle = "#111"; g.textBaseline = "top"; g.fillText(txt, L + 9, T + 7);
+  }
+}
+
+function attachXY(c) {
+  let drag = null;
+  c.addEventListener("wheel", e => {
+    if (!xyView) return;
+    e.preventDefault();
+    const f = Math.pow(1.0015, e.deltaY), px = e.offsetX - XYM.L, py = e.offsetY - XYM.T;
+    const pw = c.clientWidth - XYM.L - XYM.R, ph = c.clientHeight - XYM.T - XYM.B;
+    const x = xyView.cx + (px - pw / 2) * xyView.upp, y = xyView.cy - (py - ph / 2) * xyView.upp;
+    xyView.upp *= f;
+    xyView.cx = x - (px - pw / 2) * xyView.upp; xyView.cy = y + (py - ph / 2) * xyView.upp;
+    drawXY();
+  }, { passive: false });
+  c.addEventListener("mousedown", e => { drag = [e.offsetX, e.offsetY]; c.style.cursor = "grabbing"; });
+  window.addEventListener("mouseup", () => { drag = null; c.style.cursor = "grab"; });
+  c.addEventListener("mousemove", e => {
+    c._hover = [e.offsetX, e.offsetY];
+    if (drag && xyView) {
+      xyView.cx -= (e.offsetX - drag[0]) * xyView.upp; xyView.cy += (e.offsetY - drag[1]) * xyView.upp;
+      drag = [e.offsetX, e.offsetY];
+    }
+    drawXY();
+  });
+  c.addEventListener("mouseleave", () => { c._hover = null; drawXY(); });
+  c.addEventListener("dblclick", () => { xyView = null; drawXY(); });
+}
+
+$("play").onclick = () => setPlay(!playing);
+$("prev").onclick = () => { setPlay(false); step(-1); };
+$("next").onclick = () => { setPlay(false); step(1); };
+$("first").onclick = () => { setPlay(false); idx = 0; draw(); };
+$("last").onclick = () => { setPlay(false); idx = times.length - 1; draw(); };
+$("slider").oninput = e => { idx = +e.target.value; draw(); };
+$("fps").onchange = () => { if (playing) setPlay(true); };
+$("logx").onchange = () => { xr = null; setX(null); };
+$("fullx").onchange = () => { runs = mirrorRuns(rawRuns); xr = null; xyView = null; yCache.clear(); setX(null); layout(); };
+$("yscale").onchange = draw; $("pts").onchange = draw; $("mesh").onchange = layout;
+$("xreset").onclick = () => setX(null);
+for (const id of ["xmin", "xmax"]) $(id).onchange = () => {
+  const a = parseFloat($("xmin").value), b = parseFloat($("xmax").value), f = fullXRange();
+  setX([isNaN(a) ? f[0] : a, isNaN(b) ? f[1] : b]);
+};
+$("reload").onclick = () => load(true);
+setInterval(() => { if ($("auto").checked) load(true); }, 5000);
+document.onkeydown = e => {
+  if (e.target.tagName === "INPUT" && e.target.type !== "checkbox" && e.target.type !== "range") return;
+  if (e.key === " ") { e.preventDefault(); setPlay(!playing); }
+  else if (e.key === "ArrowRight") { setPlay(false); step(1); }
+  else if (e.key === "ArrowLeft") { setPlay(false); step(-1); }
+  else if (e.key === "Home") { idx = 0; draw(); }
+  else if (e.key === "End") { idx = times.length - 1; draw(); }
+  else if (e.key === "r" || e.key === "R") load(true);
+};
+window.onresize = layout;
+load(false);
+</script>
+</body>
+</html>

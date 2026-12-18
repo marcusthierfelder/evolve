@@ -1,0 +1,51 @@
+# Stable TOV star, model A0 of the thesis (sec. 5.2, tab. 3.1), Cowling approximation:
+# polytrope K=100, Gamma=2, rho_c=1.28e-3 -> M=1.400, M0=1.506, R=9.586 (8.125 isotropic).
+# Units G = c = M_sun = 1 (1 M_sun = 1.477 km = 4.926 us); tend = 2000 is about 10 ms.
+#
+#   go run ./cmd/nr configs/tov_cowling.par
+
+name              = tov_cowling
+datadir           = data
+tend              = 2000
+
+# --- initial data ------------------------------------------------------------
+initial_data      = tov           # puncture | tov
+tov_rhoc          = 1.28e-3
+tov_vpert         = 0             # radial velocity perturbation
+
+# --- matter ------------------------------------------------------------------
+grhd_eos          = poly          # dust | poly | ideal
+grhd_eos_K        = 100           # polytrope (initial data, atmosphere, eos poly)
+grhd_eos_gamma    = 2
+grhd_recon        = mc2           # mm2 | mc2 | ceno3
+grhd_flux         = hlle          # hlle | llf
+grhd_atm_fatm     = 1e-10         # rho_atm = fatm * rho_c
+grhd_atm_fthr     = 100           # atmosphere below fthr * rho_atm
+cowling           = yes           # yes: metric frozen
+
+# --- grid: nested boxes, h_l = hfine * 2^(levels-1-l) ------------------------
+amr_levels        = 5
+amr_n             = 48            # cells per direction and box
+amr_hfine         = 0.25          # finest box covers the star, outer boundary 192
+amr_octant        = yes
+courant           = 0.25
+
+# --- discretisation ----------------------------------------------------------
+bssn_order        = 4             # finite differences: 4 | 6 (6 needs 4 ghosts, automatic)
+integrator        = rk4           # rk4 | rk45 (Dormand-Prince with step-size control)
+rk45_tol          = 1e-6          # error tolerance of rk45
+
+# --- gauge / BSSN ------------------------------------------------------------
+gauge_mus         = 0.75
+gauge_eta         = 1
+gauge_bdriver     = yes           # eq. 2.14 (yes) or integrated eq. 2.15 (no)
+gauge_eta_dt_max  = 1             # no subcycling where eta*dt would exceed this
+bssn_diss         = 0.3           # Kreiss-Oliger sigma
+
+# --- output ------------------------------------------------------------------
+out_ts_dt         = 1
+out_1d_dt         = 20
+out_1d_vars       = grhd_rho grhd_p grhd_vx alpha bssn_chi bssn_K betax ham
+out_xy_dt         = 0             # 0 = off
+out_xy_vars       = grhd_rho grhd_p alpha ham
+out_3d_dt         = 0             # 0 = off

@@ -1,0 +1,61 @@
+# Collapse of the unstable TOV star U0 to a black hole (thesis ch. 6, [MTH1]).
+# EoS: ideal gas p = (Gamma-1) rho eps (sec. 2.3.2), starts on the cold
+# polytrope, shocks can heat the matter.
+# U0: polytrope K=100, Gamma=2, rho_c=8.0e-3 -> M=1.447, M0=1.535, R=5.837 (4.267 isotropic)
+# in units of M_sun. Here everything is in units of the star's mass (tov_mass = 1:
+# K=47.74, rho_c=0.016757 -> M=1, M0=1.0606, R=4.033 (2.948 isotropic)); same model.
+# Triggered by an inward radial velocity v^r = tov_vpert sin(pi r/R); the
+# constraints are not solved again (as in the thesis). The matter deep inside
+# the horizon is removed (grhd_excision_chi).
+# Thesis setup (sec. 6.1): 8 levels of 48^3 (octant), finest h = M/58 (0.037 km),
+# outer boundary 106 M (227 km) (hours). Quick version: collapse_ideal_small.par.
+#
+#   go run ./cmd/nr configs/collapse_ideal.par
+
+name              = collapse_ideal
+datadir           = data
+tend              = 150           # 210 M_sun of the thesis
+
+# --- initial data ------------------------------------------------------------
+initial_data      = tov           # puncture | tov
+tov_rhoc          = 8.0e-3        # model U0 (with grhd_eos_K in units of M_sun)
+tov_mass          = 1             # rescale K and rho_c such that M = 1 (0: keep M_sun units)
+tov_vpert         = -0.02         # radial velocity perturbation (< 0: inwards)
+
+# --- matter ------------------------------------------------------------------
+grhd_eos          = ideal         # dust | poly | ideal
+grhd_eos_K        = 100           # polytrope (initial data, atmosphere, eos poly)
+grhd_eos_gamma    = 2
+grhd_recon        = mc2           # mm2 | mc2 | ceno3
+grhd_flux         = hlle          # hlle | llf
+grhd_atm_fatm     = 1e-10         # rho_atm = fatm * rho_c
+grhd_atm_fthr     = 100           # atmosphere below fthr * rho_atm
+grhd_excision_chi = 0.005         # matter -> atmosphere where chi < this (0 = off)
+cowling           = no            # yes: metric frozen
+
+# --- grid: nested boxes, h_l = hfine * 2^(levels-1-l) ------------------------
+amr_levels        = 8
+amr_n             = 48            # cells per direction and box
+amr_hfine         = 1/58          # outer boundary at n*h_0 = 106 M
+amr_octant        = yes
+courant           = 0.25
+
+# --- discretisation ----------------------------------------------------------
+bssn_order        = 4             # finite differences: 4 | 6 (6 needs 4 ghosts, automatic)
+integrator        = rk4           # rk4 | rk45 (Dormand-Prince with step-size control)
+rk45_tol          = 1e-6          # error tolerance of rk45
+
+# --- gauge / BSSN ------------------------------------------------------------
+gauge_mus         = 0.75
+gauge_eta         = 1.5           # ~ 1/M_sun of the thesis
+gauge_bdriver     = yes           # eq. 2.14 (yes) or integrated eq. 2.15 (no)
+gauge_eta_dt_max  = 1             # no subcycling where eta*dt would exceed this
+bssn_diss         = 0.3           # Kreiss-Oliger sigma
+
+# --- output ------------------------------------------------------------------
+out_ts_dt         = 0.5
+out_1d_dt         = 1
+out_1d_vars       = grhd_rho grhd_p grhd_vx alpha bssn_chi bssn_K betax ham
+out_xy_dt         = 0             # 0 = off
+out_xy_vars       = grhd_rho alpha bssn_chi ham
+out_3d_dt         = 0             # 0 = off

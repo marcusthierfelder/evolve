@@ -1,0 +1,37 @@
+# Higher resolution version of puncture.par (h_fine = M/32, 8 levels).
+
+name              = puncture_highres
+datadir           = data
+tend              = 210
+
+# --- initial data ------------------------------------------------------------
+punc_mass         = 1
+punc_pos          = 0 0 0
+punc_lapse        = one           # one (thesis) | psi2 (pre-collapsed)
+
+# --- grid: nested boxes, h_l = hfine * 2^(levels-1-l) ------------------------
+amr_levels        = 8
+amr_n             = 48            # cells per direction and box
+amr_hfine         = 1/32          # outer boundary at n*h_0 = 192 M
+amr_octant        = yes
+courant           = 0.5
+
+# --- discretisation ----------------------------------------------------------
+bssn_order        = 4             # finite differences: 4 | 6 (6 needs 4 ghosts, automatic)
+integrator        = rk4           # rk4 | rk45 (Dormand-Prince with step-size control)
+rk45_tol          = 1e-6          # error tolerance of rk45
+
+# --- gauge / BSSN ------------------------------------------------------------
+gauge_mus         = 0.75
+gauge_eta         = 2
+gauge_bdriver     = yes           # eq. 2.14 (yes) or integrated eq. 2.15 (no)
+gauge_eta_dt_max  = 1             # no subcycling where eta*dt would exceed this
+bssn_diss         = 0.3           # Kreiss-Oliger sigma
+
+# --- output ------------------------------------------------------------------
+out_ts_dt         = 0.5
+out_1d_dt         = 1
+out_1d_vars       = alpha bssn_chi bssn_K betax bssn_gxx bssn_Axx bssn_Gx ham
+out_xy_dt         = 10
+out_xy_vars       = alpha bssn_chi bssn_K betax betay ham
+out_3d_dt         = 0             # 0 = off

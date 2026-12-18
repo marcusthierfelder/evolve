@@ -1,0 +1,64 @@
+# Head-on collision of two neutron stars from rest, moving boxes.
+# Two copies of model A0 (K=100, Gamma=2, rho_c=1.28e-3: M=1.400, M0=1.506,
+# isotropic radius 8.125) at x = ±12 (gap between the surfaces ~ 7.7); the
+# conformal factors are superposed and the energy density is rescaled such
+# that the Hamiltonian constraint holds exactly. The stars touch at t ~ 60-80,
+# the merger (M0 = 3.01, above the maximum mass) collapses to a black hole.
+# EoS: ideal gas p = (Gamma-1) rho eps (shock heating at the collision).
+# Octant symmetry: the boxes follow the star at x > 0 (maximum of D); the
+# finest box covers the whole star and sticks to x = 0 when the stars merge.
+# Small setup: 5 levels of 32^3, finest h = 0.625, outer boundary 320
+# (other size: headon_bns_ideal.par).
+#
+#   go run ./cmd/nr configs/headon_bns_ideal_small.par
+#   go run ./cmd/viewer data/headon_bns_poly_small data/headon_bns_ideal_small
+
+name              = headon_bns_ideal_small
+datadir           = data
+tend              = 400
+
+# --- initial data ------------------------------------------------------------
+initial_data      = tov           # puncture | tov
+tov_rhoc          = 1.28e-3       # model A0
+tov_vpert         = 0             # radial velocity perturbation of each star
+binary_sep        = 24            # stars at x = ±binary_sep/2 (0: single star)
+
+# --- matter ------------------------------------------------------------------
+grhd_eos          = ideal         # dust | poly | ideal
+grhd_eos_K        = 100           # polytrope (initial data, atmosphere, eos poly)
+grhd_eos_gamma    = 2
+grhd_recon        = mc2           # mm2 | mc2 | ceno3
+grhd_flux         = hlle          # hlle | llf
+grhd_atm_fatm     = 1e-10         # rho_atm = fatm * rho_c
+grhd_atm_fthr     = 100           # atmosphere below fthr * rho_atm
+grhd_excision_chi = 0.005         # matter -> atmosphere where chi < this (0 = off)
+cowling           = no            # yes: metric frozen
+
+# --- grid: nested boxes, h_l = hfine * 2^(levels-1-l) ------------------------
+amr_levels        = 5
+amr_n             = 32            # cells per direction and box
+amr_hfine         = 0.625         # finest box 32*0.625 wide, outer boundary 320
+amr_octant        = yes
+amr_moving_levels = 4             # finest levels following the star (level 0 is fixed)
+amr_track         = rho           # rho (maximum of D) | alpha (minimum of the lapse) | shift
+courant           = 0.25
+
+# --- discretisation ----------------------------------------------------------
+bssn_order        = 4             # finite differences: 4 | 6 (6 needs 4 ghosts, automatic)
+integrator        = rk4           # rk4 | rk45 (Dormand-Prince with step-size control)
+rk45_tol          = 1e-6          # error tolerance of rk45
+
+# --- gauge / BSSN ------------------------------------------------------------
+gauge_mus         = 0.75
+gauge_eta         = 1
+gauge_bdriver     = yes           # eq. 2.14 (yes) or integrated eq. 2.15 (no)
+gauge_eta_dt_max  = 1             # no subcycling where eta*dt would exceed this
+bssn_diss         = 0.3           # Kreiss-Oliger sigma
+
+# --- output ------------------------------------------------------------------
+out_ts_dt         = 1
+out_1d_dt         = 2
+out_1d_vars       = grhd_rho grhd_p grhd_vx alpha bssn_chi bssn_K betax ham
+out_xy_dt         = 10
+out_xy_vars       = grhd_rho grhd_p alpha ham
+out_3d_dt         = 0             # 0 = off

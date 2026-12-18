@@ -1,0 +1,70 @@
+# Head-on collision of a neutron star and a black hole from rest, moving boxes.
+# Star: model A0 (K=100, Gamma=2, rho_c=1.28e-3: M=1.400, M0=1.506, isotropic
+# radius 8.125) at x = -11; puncture with bare mass m = 1.4 at x = +7
+# (gap between the star surface and the puncture ~ 10). The conformal
+# factors are superposed (ψ = ψ_star + m/(2r)) and the energy density of the
+# star is rescaled such that the Hamiltonian constraint holds exactly.
+# The star falls into the black hole at t ~ 40-60.
+# The objects are no mirror images: quadrant symmetry (y,z > 0, x full;
+# the boxes have 2n cells in x). The fixed levels (up to h = 0.625) contain
+# both objects, the 2 finest levels follow the black hole (shift tracking).
+# Small setup: 7 levels of 64x32x32, finest h = 5/32 = m/9, outer boundary 320
+# (other size: headon_nsbh.par).
+#
+#   go run ./cmd/nr configs/headon_nsbh_small.par
+#   go run ./cmd/viewer data/headon_nsbh_small
+
+name              = headon_nsbh_small
+datadir           = data
+tend              = 150
+
+# --- initial data ------------------------------------------------------------
+initial_data      = tov_puncture  # puncture | tov | tov_puncture (star + black hole)
+tov_rhoc          = 1.28e-3       # model A0
+tov_pos           = -11 0 0       # centre of the star
+tov_vpert         = 0             # radial velocity perturbation of the star
+punc_mass         = 1.4           # bare mass of the black hole
+punc_pos          = 7 0 0
+punc_lapse        = psi2          # one | psi2 (pre-collapsed)
+
+# --- matter ------------------------------------------------------------------
+grhd_eos          = poly          # dust | poly | ideal
+grhd_eos_K        = 100           # polytrope (initial data, atmosphere, eos poly)
+grhd_eos_gamma    = 2
+grhd_recon        = mc2           # mm2 | mc2 | ceno3
+grhd_flux         = hlle          # hlle | llf
+grhd_atm_fatm     = 1e-10         # rho_atm = fatm * rho_c
+grhd_atm_fthr     = 100           # atmosphere below fthr * rho_atm
+grhd_excision_chi = 0.005         # matter -> atmosphere where chi < this (0 = off)
+cowling           = no            # yes: metric frozen
+
+# --- grid: nested boxes, h_l = hfine * 2^(levels-1-l) ------------------------
+amr_levels        = 7
+amr_n             = 32            # cells per box in y and z (2n in x with quadrant symmetry)
+amr_hfine         = 5/32          # outer boundary at n*h_0 = 320
+amr_symmetry      = quadrant      # octant | quadrant (y,z > 0) | none
+amr_center        = 0 0 0         # centre of the fixed boxes
+amr_moving_levels = 2             # finest levels following the black hole
+amr_track         = shift         # shift (dx/dt = -beta) | rho (maximum of D) | alpha (minimum of the lapse)
+courant           = 0.25
+
+# --- discretisation ----------------------------------------------------------
+bssn_order        = 4             # finite differences: 4 | 6 (6 needs 4 ghosts, automatic)
+integrator        = rk4           # rk4 | rk45 (Dormand-Prince with step-size control)
+rk45_tol          = 1e-6          # error tolerance of rk45
+
+# --- gauge / BSSN ------------------------------------------------------------
+gauge_mus         = 0.75
+gauge_eta         = 1
+gauge_bdriver     = yes           # eq. 2.14 (yes) or integrated eq. 2.15 (no)
+gauge_eta_dt_max  = 1             # no subcycling where eta*dt would exceed this
+bssn_diss         = 0.3           # Kreiss-Oliger sigma
+
+# --- output ------------------------------------------------------------------
+out_ts_dt         = 0.5
+out_norm_rmin     = 1             # constraint norms exclude r < rmin*punc_mass around the black hole
+out_1d_dt         = 1
+out_1d_vars       = grhd_rho grhd_p grhd_vx alpha bssn_chi bssn_K betax ham
+out_xy_dt         = 5
+out_xy_vars       = grhd_rho alpha bssn_chi ham
+out_3d_dt         = 0             # 0 = off

@@ -1,0 +1,60 @@
+# Migration of the unstable TOV star U0 to the stable branch (Font et al. 2002,
+# the standard test where poly and ideal differ; the collapse runs are smooth
+# and give almost the same result for both).
+# EoS: ideal gas p = (Gamma-1) rho eps (sec. 2.3.3): the shocks of the
+# oscillations heat the star, it damps and settles at a lower density.
+# U0: polytrope K=100, Gamma=2, rho_c=8.0e-3 -> M=1.447, M0=1.535; stable star with
+# the same M0 has rho_c ~ 1.4e-3, so rho_c/rho_c(0) drops to ~0.2 and oscillates.
+# Triggered by an outward radial velocity v^r = tov_vpert sin(pi r/R).
+# Small setup (like puncture_small.par): 5 levels of 32^3 (octant), finest h = M/23,
+# outer boundary 32 (the star expands to r ~ 10, quick look only).
+#
+#   go run ./cmd/nr configs/migration_ideal_small.par
+#   go run ./cmd/viewer data/migration_poly_small data/migration_ideal_small
+
+name              = migration_ideal_small
+datadir           = data
+tend              = 1000
+
+# --- initial data ------------------------------------------------------------
+initial_data      = tov           # puncture | tov
+tov_rhoc          = 8.0e-3        # model U0
+tov_vpert         = 0.02          # radial velocity perturbation (> 0: outwards)
+
+# --- matter ------------------------------------------------------------------
+grhd_eos          = ideal         # dust | poly | ideal
+grhd_eos_K        = 100           # polytrope (initial data, atmosphere, eos poly)
+grhd_eos_gamma    = 2
+grhd_recon        = mc2           # mm2 | mc2 | ceno3
+grhd_flux         = hlle          # hlle | llf
+grhd_atm_fatm     = 1e-10         # rho_atm = fatm * rho_c
+grhd_atm_fthr     = 100           # atmosphere below fthr * rho_atm
+grhd_excision_chi = 0             # matter -> atmosphere where chi < this (0 = off)
+cowling           = no            # yes: metric frozen
+
+# --- grid: nested boxes, h_l = hfine * 2^(levels-1-l) ------------------------
+amr_levels        = 5
+amr_n             = 32            # cells per direction and box
+amr_hfine         = 1/16          # outer boundary at n*h_0 = 32
+amr_octant        = yes
+courant           = 0.25
+
+# --- discretisation ----------------------------------------------------------
+bssn_order        = 4             # finite differences: 4 | 6 (6 needs 4 ghosts, automatic)
+integrator        = rk4           # rk4 | rk45 (Dormand-Prince with step-size control)
+rk45_tol          = 1e-6          # error tolerance of rk45
+
+# --- gauge / BSSN ------------------------------------------------------------
+gauge_mus         = 0.75
+gauge_eta         = 1
+gauge_bdriver     = yes           # eq. 2.14 (yes) or integrated eq. 2.15 (no)
+gauge_eta_dt_max  = 1             # no subcycling where eta*dt would exceed this
+bssn_diss         = 0.3           # Kreiss-Oliger sigma
+
+# --- output ------------------------------------------------------------------
+out_ts_dt         = 0.5
+out_1d_dt         = 5
+out_1d_vars       = grhd_rho grhd_p grhd_vx alpha bssn_chi bssn_K betax ham
+out_xy_dt         = 0             # 0 = off
+out_xy_vars       = grhd_rho alpha bssn_chi ham
+out_3d_dt         = 0             # 0 = off
