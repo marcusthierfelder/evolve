@@ -7,6 +7,26 @@ general-relativistic hydrodynamics on a Berger-Oliger mesh-refinement
 hierarchy, following M. Thierfelder, PhD thesis, Jena 2011, and the Bam
 code). All grid loops run in parallel on all CPUs.
 
+examples
+========
+
+Binary neutron stars (initial_data = bns) at t = 420 after the merger:
+rest-mass density in the orbital plane (2D view of the viewer, with the
+refinement boxes) and lapse, K and χ along the x axis with the level
+boundaries:
+
+![Binary neutron star merger](docs/images/bns_merger.png)
+
+Binary black hole orbit (orbit_bbh_small) at t = 204: lapse in the orbital
+plane with the puncture tracks and the moving refinement boxes:
+
+![Binary black hole orbit](docs/images/bbh_orbit.png)
+
+Single puncture, two runs compared in the 1D view: lapse, shift, K and χ
+along x, the mesh of the levels and alpha_min over time:
+
+![Puncture, 1D view](docs/images/puncture_1d.png)
+
 layout
 ======
 
@@ -315,3 +335,100 @@ build
 Pure Go except `mol/ncout` (used by the examples advection_1d and
 euler_1d), which needs the NetCDF C library via cgo: on macOS
 `brew install netcdf`, otherwise `libnetcdf-dev`.
+
+references
+==========
+
+Dissertation and own papers (the code follows the thesis; "thesis sec./eq."
+in comments and configs refers to it):
+
+- M. Thierfelder, *Numerical Simulations of Neutron Stars in General
+  Relativistic Hydrodynamics*, PhD thesis, Friedrich-Schiller-Universität
+  Jena (2011).
+- [MTH1] M. Thierfelder, S. Bernuzzi, D. Hilditch, B. Brügmann, L. Rezzolla,
+  *Trumpet solution from spherical gravitational collapse with puncture
+  gauges*, Phys. Rev. D 83, 064022 (2011), arXiv:1012.3703.
+- M. Thierfelder, S. Bernuzzi, B. Brügmann, *Numerical relativity
+  simulations of binary neutron stars*, Phys. Rev. D 84, 044012 (2011),
+  arXiv:1104.4751.
+
+Spacetime evolution (BSSN, gauge, punctures):
+
+- M. Shibata, T. Nakamura, Phys. Rev. D 52, 5428 (1995); T. W. Baumgarte,
+  S. L. Shapiro, Phys. Rev. D 59, 024007 (1998), gr-qc/9810065 (BSSNOK).
+- B. Brügmann, J. A. González, M. Hannam, S. Husa, U. Sperhake, W. Tichy,
+  *Calibration of moving puncture simulations*, Phys. Rev. D 77, 024027
+  (2008), gr-qc/0610128 (the Bam code).
+- M. Campanelli, C. O. Lousto, P. Marronetti, Y. Zlochower, Phys. Rev. Lett.
+  96, 111101 (2006), gr-qc/0511048; J. G. Baker, J. Centrella, D.-I. Choi,
+  M. Koppitz, J. van Meter, Phys. Rev. Lett. 96, 111102 (2006),
+  gr-qc/0511103 (moving punctures).
+- M. Alcubierre et al., *Gauge conditions for long-term numerical black
+  hole evolutions without excision*, Phys. Rev. D 67, 084023 (2003),
+  gr-qc/0206072 (1+log slicing, Gamma-driver).
+- E. Schnetter, *Time step size limitation introduced by the BSSN Gamma
+  Driver*, Class. Quantum Grav. 27, 167001 (2010), arXiv:1003.0859.
+- M. Hannam et al., *Wormholes and trumpets: the Schwarzschild spacetime
+  for the moving-puncture generation*, Phys. Rev. D 78, 064020 (2008),
+  arXiv:0804.0628; B. Brügmann, *Schwarzschild black hole as moving
+  puncture in isotropic coordinates*, Gen. Rel. Grav. 41, 2131 (2009),
+  arXiv:0904.4418 (stationary trumpet).
+
+Initial data:
+
+- J. M. Bowen, J. W. York, Phys. Rev. D 21, 2047 (1980) (Bowen-York
+  extrinsic curvature).
+- S. Brandt, B. Brügmann, *A simple construction of initial data for
+  multiple black holes*, Phys. Rev. Lett. 78, 3606 (1997), gr-qc/9703066
+  (punctures).
+- G. B. Cook, *Initial data for numerical relativity*, Living Rev. Rel. 3,
+  5 (2000), gr-qc/0007085 (conformal transverse-traceless decomposition).
+- T. Damour, P. Jaranowski, G. Schäfer, Phys. Rev. D 62, 084011 (2000),
+  gr-qc/0005034 (ADM Hamiltonian, quasi-circular momentum).
+
+Mesh refinement and numerics:
+
+- M. J. Berger, J. Oliger, J. Comput. Phys. 53, 484 (1984).
+- H.-O. Kreiss, J. Oliger, *Methods for the approximate solution of time
+  dependent problems*, GARP Publ. Ser. 10 (1973) (dissipation).
+- G.-S. Jiang, C.-W. Shu, J. Comput. Phys. 126, 202 (1996) (WENO).
+
+Hydrodynamics:
+
+- F. Banyuls, J. A. Font, J. M. Ibáñez, J. M. Martí, J. A. Miralles,
+  Astrophys. J. 476, 221 (1997) (Valencia formulation).
+- A. Harten, P. D. Lax, B. van Leer, SIAM Rev. 25, 35 (1983); B. Einfeldt,
+  SIAM J. Numer. Anal. 25, 294 (1988) (HLLE flux).
+- B. van Leer, J. Comput. Phys. 23, 276 (1977) (MC limiter); X.-D. Liu,
+  S. Osher, J. Comput. Phys. 142, 304 (1998) (CENO).
+- J. A. Font et al., *Three-dimensional numerical general relativistic
+  hydrodynamics II: long-term dynamics of single relativistic stars*,
+  Phys. Rev. D 65, 084024 (2002), gr-qc/0110047 (migration test).
+
+Gravitational waves:
+
+- J. N. Goldberg et al., J. Math. Phys. 8, 2155 (1967) (spin-weighted
+  spherical harmonics).
+- C. Reisswig, D. Pollney, *Notes on the integration of numerical
+  relativity waveforms*, Class. Quantum Grav. 28, 195015 (2011),
+  arXiv:1006.1632 (fixed-frequency integration).
+- M. Ruiz, M. Alcubierre, D. Núñez, R. Takahashi, *Multipole expansions for
+  energy and momenta carried by gravitational waves*, Gen. Rel. Grav. 40,
+  1705 (2008), arXiv:0707.4654 (radiated energy, momentum, kick).
+
+Binary neutron star initial data (state of the art, for the next step
+beyond initial_data = bns):
+
+- N. Moldenhauer, C. M. Markakis, N. K. Johnson-McDaniel, W. Tichy,
+  B. Brügmann, *Initial data for binary neutron stars with adjustable
+  eccentricity*, arXiv:1408.4136.
+- *New code for quasiequilibrium initial data of binary neutron stars:
+  corotating, irrotational and slowly spinning systems*, arXiv:1502.05674.
+- *Binary neutron stars with generic spin, eccentricity, mass ratio, and
+  compactness*, arXiv:1507.07100.
+- *Elliptica: a new pseudo-spectral code for the construction of initial
+  data*, arXiv:2109.14511.
+- *Celephaïs: efficient spectral initial data code for precessing compact
+  binaries*, arXiv:2608.07653.
+- *The error budget of binary neutron star merger simulations*,
+  arXiv:2506.02115.
